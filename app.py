@@ -18,9 +18,31 @@ from pika.exceptions import AMQPError
 
 from database import create_pending_task, save_task_result
 
+import redis
+
 app = Flask(__name__)
 # 允许跨域，这样你的前端网页（无论跑在哪里）都能调用这个接口.来自包 `flask-cors`，**给你的 Flask 后端全局开启跨域
 CORS(app)
+
+#Flask 的惯例是：先创建 app 对象，再初始化所有依赖（数据库连接、Redis、配置等），最后注册路由。
+# 连接池，全局复用，避免每次请求都新建TCP连接
+redis_pool = redis.ConnectionPool(
+    host='localhost',
+    port=6379,
+    db=0,
+    decode_responses=True,   # 返回字符串而非字节串，省去手动decode
+    max_connections=10
+)
+r = redis.Redis(connection_pool=redis_pool)
+
+try:
+    r.ping()
+    print("Redis connected")
+except redis.ConnectionError as e:
+    print(f"Redis连接失败: {e}")
+
+
+
 
 #自动建好 MQ 的结构，这个就叫设置拓扑。
 # 拓扑常量
@@ -112,15 +134,26 @@ def _publish(task_id: str, source_text: str, target_lang: str):
 
 @app.route("/chat", methods=["POST"])
 def chat():
+    data = request.get_json()
+    source_text = data.get("text", "")
+    target_lang = data.get("target_lang", "zh")
+
+    # 缓存key：原文+目标语言
+    cache_key = f"translate:{source_text}:{target_lang}"
+    cached = r.get(cache_key)
+    if cached:
+        # 命中缓存，直接返回，不走MQ和DeepSeek
+        return jsonify({"status": "done", "result": cached, "from_cache": True})
+
     user_text = request.json.get("text")
     if not user_text:
         return jsonify({"error": "text required"}), 400
 
     task_id = str(uuid.uuid4())
     # 第一步：落库pending
-    create_pending_task(task_id, user_text, target_lang="zh")
+    create_pending_task(task_id, user_text,  target_lang=target_lang)
     try:
-        _publish(task_id, user_text, "zh")
+        _publish(task_id, user_text, target_lang)
     except AMQPError as e:
         # MQ投递失败，任务标记失败，防止消息凭空消失
         save_task_result(task_id, error=f"mq publish error: {str(e)}")

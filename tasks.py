@@ -2,6 +2,7 @@ import threading
 import queue
 import time
 
+import redis
 
 from api_client import translate_text
 # from database import save_message
@@ -79,6 +80,14 @@ channel.queue_bind(exchange=EXCHANGE, queue=QUEUE, routing_key=ROUTING_KEY)
 # ── 一次只取一条：处理完 ack 前不再塞下一条 ─────────────
 channel.basic_qos(prefetch_count=1)
 
+r = redis.Redis(
+    host='localhost',
+    port=6379,
+    db=0,
+    decode_responses=True,
+)
+
+
 # ── 回调：翻译 + 落库 + ack/nack ───────────────────────
 def on_message(ch, method, properties, body):
     print(f">>> 收到: {body}", flush=True)
@@ -86,15 +95,28 @@ def on_message(ch, method, properties, body):
     task_id = data["task_id"]
     try:
         result = translate_text(data["source_text"])   # 成功路径
+
+        # 2. 落库（save_task_result 就是这一步）
+        # save_task_result(task_id, "done", result)
+        # 成功路径
+        save_task_result(task_id, result=result)
+        cache_key = f"translate:{data['source_text']}:{data['target_lang']}"
+        try:
+            r.set(cache_key, result, ex=3600)
+        except redis.RedisError as e:
+            print(f"写缓存失败（不影响结果落库）: {e}")
+        ch.basic_ack(delivery_tag=method.delivery_tag)
         print(f">>> 成功: {task_id} -> {result}", flush=True)
-        save_task_result(task_id, result=result)        # 先落库标 done
-        ch.basic_ack(delivery_tag=method.delivery_tag)  # 再 ack
+        # save_task_result(task_id, result=result)        # 先落库标 done
+        # ch.basic_ack(delivery_tag=method.delivery_tag)  # 再 ack
     except Exception as e:
 
         import traceback; traceback.print_exc()
         print(f">>> 失败: {task_id} -> {e}", flush=True)
-        save_task_result(task_id, error=str(e))         # 失败也先落库标 failed
+        # 失败路径
+        save_task_result(task_id, error=str(e))        # 失败也先落库标 failed
         ch.basic_nack(delivery_tag=method.delivery_tag, requeue=False)  # 再进死信
+    #传 result= 就是标 done，传 error= 就是标 failed，函数内部会自己走对应的 SQL（PG_MARK_DONE_SQL / PG_MARK_FAILED_SQL）。
 
 
 print(f"监听队列: {QUEUE}", flush=True)

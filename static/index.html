@@ -1318,8 +1318,6 @@
           checking: false,
         };
 
-        startPolling(job);
-
         try {
           const response = await fetch(`${API_BASE}/chat`, {
             method: "POST",
@@ -1333,9 +1331,41 @@
             throw new Error(`HTTP ${response.status}`);
           }
 
-          if (activeJob === job) {
-            setConnection("online");
+          let data;
+
+          try {
+            data = await response.json();
+          } catch (error) {
+            throw new Error("服务器返回的数据不是有效的 JSON");
           }
+
+          if (!data || typeof data !== "object") {
+            throw new Error("服务器返回的数据格式错误");
+          }
+
+          if (data.status === "done" && data.from_cache === true) {
+            const result = getText(data.result);
+
+            if (!result) {
+              throw new Error("缓存结果为空");
+            }
+
+            setAiResult(aiMessage, result, false, new Date());
+            input.value = "";
+            resizeInput();
+            setConnection("online");
+            setBusy(false);
+            scrollToBottom();
+            return;
+          }
+
+          if (data.status === "pending") {
+            startPolling(job);
+            setConnection("online");
+            return;
+          }
+
+          throw new Error("无法识别的翻译响应");
         } catch (error) {
           console.error("发送文本消息失败:", error);
 
@@ -1345,6 +1375,16 @@
               "翻译失败，请检查后端服务后重试。",
               "发送失败，请稍后重试"
             );
+          } else {
+            setAiResult(
+              aiMessage,
+              "翻译失败，请检查后端服务后重试。",
+              true
+            );
+            setConnection("offline");
+            setBusy(false);
+            showToast("发送失败，请稍后重试");
+            scrollToBottom();
           }
         }
       }

@@ -1,0 +1,8 @@
+Q: 什么是 RAG 技术？
+A: RAG（检索增强生成）是一种结合信息检索与大模型生成的技术。它先从本地知识库检索相关文档，再将其作为上下文交给 DeepSeek 生成准确回答，有效减少大模型幻觉。
+
+Q: 向量数据库 Faiss 的作用是什么？
+A: Faiss 用于存储文本的向量表示，并通过计算余弦相似度，快速检索出与用户查询最相关的 TopK 个文本片段。
+
+Q: DeepSeek API 怎么调用？
+A: 通过发送 POST 请求到 DeepSeek 的 chat/completions 接口，在请求头带上 API Key，在 body 中传入模型名称和 messages 数组即可。

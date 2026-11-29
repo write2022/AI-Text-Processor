@@ -1,6 +1,7 @@
 import pika
 import json
-
+from rag import ask, PG_DSN
+import psycopg2
 
 import requests
 
@@ -13,8 +14,8 @@ VHOST = '/'
 EXCHANGE_NAME = 'translate.exchange'
 TASK_QUEUE = 'translate.task'
 
-DEEPSEEK_API_KEY = "sk-填入你的Key"
-DEEPSEEK_URL = "https://api.deepseek.com/v1/chat/completions"
+DEEPSEEK_API_KEY = "sk-41b50cc5099940148ebc71b3788b45fe"
+DEEPSEEK_URL = "https://api.deepseek.com/chat/completions"
 
 def translate(text, target_lang="English"):
     resp = requests.post(
@@ -47,6 +48,48 @@ def translate(text, target_lang="English"):
     return resp.json()["choices"][0]["message"]["content"].strip()
 
 
+def rag_callback(ch, method, properties, body):
+    data = json.loads(body)
+    task_id = data["task_id"]
+    query = data["query"]
+
+    print(f"\n[RAG] 收到任务 task_id={task_id}")
+    print(f"  问题：{query}")
+
+    try:
+        # 调用 RAG 核心函数
+        result = ask(query)
+
+        print(f"  回答：{result[:100]}...")  # 只打印前100字符
+
+        # 成功后：写结果 + 改状态
+        conn = psycopg2.connect(PG_DSN);
+        cur = conn.cursor()
+        cur.execute(
+            "UPDATE tasks SET status='completed', result=%s WHERE id=%s",
+            (result, task_id)
+        )
+        conn.commit();
+        cur.close();
+        conn.close()
+
+        # 手动 ack，确认消费成功
+        ch.basic_ack(delivery_tag=method.delivery_tag)
+        print(f"[RAG] task_id={task_id} 处理完成")
+
+    except Exception as e:
+        print(f"[RAG] task_id={task_id} 处理失败：{e}")
+
+        # 第1件（业务层）：告诉客户端任务失败了 + 原因
+        conn = psycopg2.connect(PG_DSN);
+        cur = conn.cursor()
+        cur.execute("UPDATE tasks SET status='failed', result=%s WHERE id=%s", (str(e), task_id))
+        conn.commit();cur.close();conn.close()
+
+        # 第2件（MQ层）：消息进死信，不重复重投
+
+        # 不重新入队，消息会进入死信队列
+        ch.basic_nack(delivery_tag=method.delivery_tag, requeue=False)
 
 # def callback(ch, method, properties, body):
 #     try:
@@ -134,6 +177,16 @@ def main():
         routing_key="translate.task",
     )
 
+    #新增rag队列
+    channel.queue_declare(
+        queue='rag_queue',
+        durable=True,
+        arguments={
+            'x-dead-letter-exchange': 'translate.task.dlx',
+            'x-dead-letter-routing-key': 'rag.dead'
+        }
+    )
+
     # 4. 主队列，挂上 DLX
     channel.queue_declare(
         queue="translate.task",
@@ -146,6 +199,9 @@ def main():
         on_message_callback=callback,
         auto_ack=False,
     )
+
+    # 新增：RAG 队列消费者
+    channel.basic_consume(queue='rag_queue', on_message_callback=rag_callback, auto_ack=False)
 
     print("Worker 启动，等待任务...")
     channel.start_consuming()

@@ -19,7 +19,7 @@ from rapidocr import RapidOCR
 #         return "没识别出文字"
 
 def translate_text(text):
-    api_key="sk-填入你的Key"
+    api_key="sk-4c24fb9b4e364869a86e6c36ceec5173"
     url="https://api.deepseek.com/chat/completions"
     headers = {
         "content-type":"application/json; charset=utf-8",
