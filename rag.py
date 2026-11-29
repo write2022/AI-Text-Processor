@@ -14,7 +14,7 @@ INDEX_FILE = "kb.index"
 PG_DSN = "host=localhost port=5432 dbname=ai_project user=postgres password=123456"
 
 DEEPSEEK_URL = "https://api.deepseek.com/chat/completions"
-DEEPSEEK_API_KEY = "sk-41b50cc5099940148ebc71b3788b45fe"
+DEEPSEEK_API_KEY = "sk-xxxx"
 
 def init_task_table():
     """初始化异步任务表"""

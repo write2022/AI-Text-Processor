@@ -14,7 +14,7 @@ VHOST = '/'
 EXCHANGE_NAME = 'translate.exchange'
 TASK_QUEUE = 'translate.task'
 
-DEEPSEEK_API_KEY = "sk-41b50cc5099940148ebc71b3788b45fe"
+DEEPSEEK_API_KEY = "sk-xxxx"
 DEEPSEEK_URL = "https://api.deepseek.com/chat/completions"
 
 def translate(text, target_lang="English"):
