@@ -1,0 +1,10 @@
+消息队列	Message-oriented middleware
+消息中间件	Message-oriented middleware
+死信队列	Dead-letter queue
+持久化	Persistence
+持久化机制	persistence mechanism
+消息队列持久化	message queue persistence
+消息持久化	message persistence
+未消费消息	unconsumed message
+消息恢复	message recovery
+消息重传	message retransmission

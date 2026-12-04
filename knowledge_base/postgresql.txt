@@ -1,0 +1,8 @@
+Q: PostgreSQL 数据库用来存什么？
+A: PostgreSQL 用来持久化保存异步任务的生命周期记录（如 pending、processing、completed），以及知识库的元数据。
+
+Q: 为什么选择 PostgreSQL 而不是 MySQL？
+A: PostgreSQL 对 JSONB 数据类型支持更好，且支持更复杂的 SQL 查询和事务控制，非常适合存储结构化的任务记录和日志。
+
+Q: PostgreSQL 怎么通过 Docker 部署？
+A: 项目中使用 Docker Compose 编排 PostgreSQL 容器，通过挂载数据卷实现数据持久化，并映射端口供 PyCharm 本地调试连接。

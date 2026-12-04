@@ -1,0 +1,8 @@
+.env
+*.env
+temp.jpg
+kb.index
+kb_ids.json
+__pycache__/
+*.pyc
+.idea/
