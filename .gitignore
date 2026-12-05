@@ -6,3 +6,18 @@ kb_ids.json
 __pycache__/
 *.pyc
 .idea/
+.venv/
+venv/
+# 系统
+.DS_Store
+Thumbs.db
+
+# vscode
+.vscode/
+
+# sqlite 数据库（如果你本地有sqlite测试库）
+*.db
+*.sqlite3
+
+# 测试输出、导出文件
+*.tmp

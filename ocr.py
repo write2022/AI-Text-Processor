@@ -32,7 +32,7 @@ def get_text(image_path):
 
 
     if result and result.txts:
-        # 直接返回拆好行的元组/列表
-        return result.txts
-    else:
-        return ()
+        # 去掉太短的行（往往是噪点/单字符误识别）
+        clean_lines = [line for line in result.txts if len(line.strip()) > 2]
+        return clean_lines if clean_lines else result.txts
+    return ()

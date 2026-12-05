@@ -76,20 +76,3 @@ if __name__ == "__main__":
     print("正在测试 api_client.py...")
     test_result = translate_text("Hello, this is a test.")
     print("测试结果：", test_result)
-
-# === 本地测试代码，只有直接运行这个文件时才会执行 ===
-# if __name__ == "__main__":
-#     print("=== 开始测试 OCR 功能 ===")
-#
-#     # 请确保你的文件夹里有一张叫 test.jpg 的图片（或者换成你实际图片的名字）
-#     image_file = "1.jpg"
-#
-#     # 1. 测试 OCR 识别
-#     english_text = ocr(image_file)
-#     print(f"\n【OCR 识别结果】:\n{english_text}\n")
-#
-#     # 2. 测试调用 DeepSeek 翻译识别出来的英文
-#     if english_text != "没识别出文字":
-#         print("=== 开始测试翻译功能 ===")
-#         chinese_text = translate_text(english_text)
-#         print(f"\n【翻译结果】:\n{chinese_text}\n")

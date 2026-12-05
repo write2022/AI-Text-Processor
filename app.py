@@ -2,14 +2,12 @@ import os
 from flask import Flask, request, jsonify
 from flask_cors import CORS
 from api_client import translate_text
-# from database import save_message, get_history, create_table
-# from api_client import translate_text, ocr
 from ocr import get_text
+from config import PG_DSN
+from database import get_all_dead_tasks, mark_requeued
 
 from flask import Flask, request, jsonify, send_from_directory
 
-# from tasks import worker
-# from tasks import task_queue
 
 import json
 import uuid
@@ -19,6 +17,8 @@ from pika.exceptions import AMQPError
 from database import create_pending_task, save_task_result
 
 import redis
+import psycopg2
+from psycopg2.extras import RealDictCursor
 
 app = Flask(__name__)
 # 允许跨域，这样你的前端网页（无论跑在哪里）都能调用这个接口.来自包 `flask-cors`，**给你的 Flask 后端全局开启跨域
@@ -104,7 +104,7 @@ ROUTING_KEY = "translate"
 #     # ③ 立刻返回，不等翻译
 #     return jsonify({"task_id": task_id, "status": "pending"}), 202
 
-def _publish(task_id: str, source_text: str, target_lang: str):
+def _publish(task_id: str, source_text: str, target_lang: str,task_type: str = "text"):
     params = pika.ConnectionParameters(
         host="localhost",
         credentials=pika.PlainCredentials("guest", "guest"),
@@ -120,7 +120,8 @@ def _publish(task_id: str, source_text: str, target_lang: str):
         msg = {
             "task_id": task_id,
             "source_text": source_text,
-            "target_lang": target_lang
+            "target_lang": target_lang,
+            "task_type": task_type,
         }
         ch.basic_publish(
             exchange=EXCHANGE,
@@ -155,7 +156,7 @@ def chat():
 
     task_id = str(uuid.uuid4())
     # 第一步：落库pending
-    create_pending_task(task_id, user_text,  target_lang=target_lang)
+    create_pending_task(task_id, user_text,  target_lang=target_lang, task_type="text")
     try:
         _publish(task_id, user_text, target_lang)
     except AMQPError as e:
@@ -207,59 +208,107 @@ def chat():
 #     # 4. 返回给前端
 #     return jsonify({"reply": ai_text})
 
+@app.route('/dead_tasks', methods=['GET'])
+def list_dead_tasks():
+    """前端页面用来展示死信列表"""
+    tasks = get_all_dead_tasks()
+    return jsonify(tasks)
+
+
+@app.route('/requeue/<task_id>', methods=['POST'])
+def requeue_task(task_id):
+    """重投单条死信任务"""
+    conn = psycopg2.connect(PG_DSN)
+    try:
+        with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            # 1. 查出该任务的原始消息体
+            cur.execute("SELECT * FROM dead_tasks WHERE task_id=%s AND status='dead'", (task_id,))
+            row = cur.fetchone()
+            if not row:
+                return jsonify({"error": "任务不存在或已重投"}), 404
+
+            # 2. 提取原始消息
+            msg = row["original_msg"]
+
+            # 3. 重新发送到 MQ
+            _publish(
+                task_id=msg["task_id"],
+                source_text=msg["source_text"],
+                target_lang=msg.get("target_lang", "zh"),
+                task_type=msg.get("task_type", "text")
+            )
+
+            # 4. 更新死信表状态为已重投
+            mark_requeued(task_id)
+
+            return jsonify({"status": "success", "message": "任务已重新投递"})
+    finally:
+        conn.close()
+
 @app.route('/upload', methods=['POST'])
 def upload_image():
     if 'file' not in request.files:
         return jsonify({"error": "没有找到上传的图片"}), 400
 
     file = request.files['file']
-    temp_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "temp.jpg")
+    task_id = str(uuid.uuid4())
+    temp_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), f"temp_{task_id}.jpg")
     file.save(temp_path)
 
-    # 1. 调用 ocr.py 里的函数，拿到拆好行的元组 (比如 ('a', 'b', 'c'))
-    ocr_lines = get_text(temp_path)
+    target_lang = request.form.get("target_lang", "zh")
 
-    if not ocr_lines:
-        return jsonify({"error": "未识别出文字"}), 400
+    # 落库：source_text 先存图片路径，task_type='ocr'
+    create_pending_task(task_id, temp_path, target_lang=target_lang, task_type="ocr")
+
+    # # 1. 调用 ocr.py 里的函数，拿到拆好行的元组 (比如 ('a', 'b', 'c'))
+    # ocr_lines = get_text(temp_path)
+    #
+    # if not ocr_lines:
+    #     return jsonify({"error": "未识别出文字"}), 400
 
     # 2. 把拆好的行，用换行符连起来，交给 AI 翻译
-    english_text = "\n".join(ocr_lines)
-
-    print("正在翻译...")
-    ai_text = translate_text(english_text)
+    # english_text = "\n".join(ocr_lines)
+    #
+    # print("正在翻译...")
+    # ai_text = translate_text(english_text)
 
     # 3. 存进数据库
     # save_message(english_text, ai_text)
 
-    # 4. 返回给前端
-    return jsonify({
-        "reply": ai_text,
-        # "lines": ocr_lines  # 顺便把拆分的行也发给前端
-        "lines": list(ocr_lines)
-    })
+    # # 4. 返回给前端
+    # return jsonify({
+    #     "reply": ai_text,
+    #     # "lines": ocr_lines  # 顺便把拆分的行也发给前端
+    #     "lines": list(ocr_lines)
+    # })
+
+    try:
+        _publish(task_id, temp_path, target_lang, task_type="ocr")
+    except AMQPError as e:
+        save_task_result(task_id, error=f"mq publish error: {str(e)}")
+        return jsonify({"error": "fail to submit task to mq", "task_id": task_id}), 502
+
+    return jsonify({"task_id": task_id, "status": "pending"}), 202
 
 # 接口 2：获取历史记录
-# @app.route('/history', methods=['GET'])
-# def history():
-#     records = get_history()
-#     result = []
-#     for row in records:
-#         result.append({
-#             "user": row[0],
-#             "ai": row[1],
-#             "time": str(row[2])
-#         })
-#     return jsonify(result)
+@app.route('/history', methods=['GET'])
+def history():
+    conn = psycopg2.connect(PG_DSN)
+    try:
+        with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+            cur.execute("""
+                SELECT task_id, source_text, result, status, created_at, candidates, score, rag_reference 
+                FROM translate_task 
+                ORDER BY created_at DESC LIMIT 50
+            """)
+            return jsonify(cur.fetchall())
+    finally:
+        conn.close()
 
 # 托管前端静态页面
 @app.route('/')
 def index():
     return send_from_directory('static', 'index.html')
-
-# if __name__ == '__main__':
-#     print("🚀 后端服务已启动！")
-#     # 运行在 5000 端口
-#     app.run(debug=True, port=5000)
 
 if __name__ == "__main__":
     # debug=False 关闭reloader，根除子进程搞坏连接的问题

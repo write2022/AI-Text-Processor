@@ -41,7 +41,8 @@
 
     button,
     textarea,
-    input {
+    input,
+    select {
       font: inherit;
     }
 
@@ -315,6 +316,13 @@
       box-shadow: 0 6px 16px rgba(37, 99, 235, 0.2);
     }
 
+    .message.pending .bubble,
+    .message.waiting .bubble {
+      border-color: #e7ebf1;
+      background: #fbfcfd;
+      color: #64748b;
+    }
+
     .message.error .bubble {
       border-color: #fecdd3;
       background: #fff1f2;
@@ -344,49 +352,6 @@
       background: #eef2f7;
     }
 
-    .typing .bubble {
-      display: flex;
-      align-items: center;
-      padding: 16px 20px;
-    }
-
-    .dots {
-      display: flex;
-      align-items: center;
-      gap: 4px;
-    }
-
-    .dot {
-      width: 6px;
-      height: 6px;
-      border-radius: 50%;
-      background: #9aa7ba;
-      animation: typing-bounce 1.2s ease-in-out infinite;
-    }
-
-    .dot:nth-child(2) {
-      animation-delay: 0.15s;
-    }
-
-    .dot:nth-child(3) {
-      animation-delay: 0.3s;
-    }
-
-    @keyframes typing-bounce {
-
-      0%,
-      60%,
-      100% {
-        transform: translateY(0);
-        opacity: 0.45;
-      }
-
-      30% {
-        transform: translateY(-4px);
-        opacity: 1;
-      }
-    }
-
     @keyframes message-in {
       from {
         opacity: 0;
@@ -401,9 +366,48 @@
 
     .composer {
       flex-shrink: 0;
-      padding: 14px 28px 12px;
+      padding: 12px 28px 12px;
       border-top: 1px solid var(--border);
       background: #fff;
+    }
+
+    .composer-options {
+      width: 100%;
+      max-width: 760px;
+      margin: 0 auto 8px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .lang-label {
+      color: var(--muted);
+      font-size: 12px;
+      white-space: nowrap;
+    }
+
+    .lang-select {
+      height: 32px;
+      padding: 0 30px 0 10px;
+      border: 1px solid #e0e6ee;
+      border-radius: 9px;
+      outline: none;
+      background-color: #f8fafc;
+      color: #374151;
+      font-size: 12px;
+      cursor: pointer;
+      transition: border-color 0.18s ease, box-shadow 0.18s ease,
+        opacity 0.18s ease;
+    }
+
+    .lang-select:focus {
+      border-color: #a9c5fb;
+      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.09);
+    }
+
+    .lang-select:disabled {
+      opacity: 0.65;
+      cursor: not-allowed;
     }
 
     .composer-box {
@@ -539,7 +543,7 @@
     .toast {
       position: fixed;
       left: 50%;
-      bottom: 112px;
+      bottom: 120px;
       z-index: 20;
       max-width: calc(100vw - 40px);
       padding: 10px 16px;
@@ -666,6 +670,20 @@
         padding: 10px 12px 8px;
       }
 
+      .composer-options {
+        margin-bottom: 6px;
+        gap: 6px;
+      }
+
+      .lang-label {
+        font-size: 11px;
+      }
+
+      .lang-select {
+        height: 30px;
+        font-size: 12px;
+      }
+
       .composer-box {
         padding: 6px;
         border-radius: 16px;
@@ -700,14 +718,13 @@
       }
 
       .toast {
-        bottom: 88px;
+        bottom: 96px;
       }
     }
 
     @media (prefers-reduced-motion: reduce) {
 
       .message,
-      .dot,
       .connection-dot {
         animation: none !important;
       }
@@ -715,7 +732,8 @@
       .toast,
       .composer-box,
       .send-button,
-      .image-button {
+      .image-button,
+      .lang-select {
         transition: none;
       }
     }
@@ -748,15 +766,23 @@
     </section>
 
     <footer class="composer">
+      <div class="composer-options">
+        <label class="lang-label" for="targetLang">目标语言</label>
+        <select id="targetLang" class="lang-select" aria-label="目标语言">
+          <option value="zh">翻译成中文</option>
+          <option value="en">翻译成英文</option>
+        </select>
+      </div>
+
       <form id="chat-form" class="composer-box">
-        <button type="button" id="image-button" class="image-button" aria-label="选择图片" title="选择图片">
+        <button type="button" id="image-button" class="image-button" aria-label="上传图片" title="上传图片">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
             stroke-linejoin="round" aria-hidden="true">
             <rect x="3" y="5" width="18" height="14" rx="3"></rect>
             <circle cx="8.5" cy="10" r="1.5"></circle>
             <path d="m21 15-4.5-4.5L9 18"></path>
           </svg>
-          <span class="image-button-text">选择图片</span>
+          <span class="image-button-text">上传图片</span>
         </button>
 
         <input id="imageInput" type="file" accept="image/*" hidden />
@@ -778,10 +804,9 @@
     (() => {
       "use strict";
 
-      const API_BASE = "";
-      //const API_BASE = "http://127.0.0.1:5000";
-      const QUEUE_REPLY = "消息已进入队列";
+      const API_BASE = "http://127.0.0.1:5000";
       const POLL_INTERVAL = 2000;
+      const POLL_TIMEOUT = 180000;
 
       const chatEl = document.getElementById("chat");
       const messagesEl = document.getElementById("messages");
@@ -793,6 +818,7 @@
       const sendButton = document.getElementById("send-button");
       const imageButton = document.getElementById("image-button");
       const imageInput = document.getElementById("imageInput");
+      const targetLangSelect = document.getElementById("targetLang");
       const toast = document.getElementById("toast");
       const connection = document.getElementById("connection");
       const connectionLabel = document.getElementById("connection-label");
@@ -802,9 +828,11 @@
 
       let isBusy = false;
       let historyLoaded = false;
-      let activeJob = null;
-      let lastRecordKey = "";
-      let lastHistoryCount = 0;
+      let pollTimer = null;
+      let pollTimeoutTimer = null;
+      let activeTaskId = null;
+      let pollInFlight = false;
+      let pollErrorShown = false;
       let toastTimer = null;
       const previewUrls = new Set();
 
@@ -886,42 +914,70 @@
         return `${date.getFullYear()}年${date.getMonth() + 1}月${date.getDate()}日 ${time}`;
       }
 
-      function sortHistory(records) {
-        const timestamps = records.map((record) => {
-          const date = parseTime(record && record.time);
-          return date ? date.getTime() : null;
-        });
-
-        if (timestamps.some((stamp) => stamp === null)) {
-          return records.slice();
-        }
-
-        return records
-          .map((record, index) => ({
-            record,
-            index,
-            timestamp: timestamps[index],
-          }))
-          .sort((a, b) => a.timestamp - b.timestamp || a.index - b.index)
-          .map((entry) => entry.record);
-      }
-
-      function getRecordKey(record) {
-        if (!record) {
-          return "";
-        }
-
-        return JSON.stringify([
-          record.time === undefined ? null : record.time,
-          record.user === undefined ? null : record.user,
-          record.ai === undefined ? null : record.ai,
-        ]);
-      }
-
       function getText(value) {
         return value === null || value === undefined
           ? ""
           : String(value).trim();
+      }
+
+      function getRecordTimestamp(record) {
+        const date = parseTime(record && record.time);
+        return date ? date.getTime() : 0;
+      }
+
+      function sortRecordsByTime(records) {
+        return records.slice().sort((a, b) => {
+          return getRecordTimestamp(a) - getRecordTimestamp(b);
+        });
+      }
+
+      function isImageTaskSource(value) {
+        const source = getText(value);
+
+        if (!source) {
+          return false;
+        }
+
+        return /(?:^|[\\/])temp_[^\\/]+\.(?:png|jpe?g|gif|webp|bmp|svg)$/i.test(
+          source
+        );
+      }
+
+      function getHistorySourceText(record) {
+        const source = getText(record && record.source_text);
+
+        if (isImageTaskSource(source)) {
+          return "[图片任务]";
+        }
+
+        return source || "（空消息）";
+      }
+
+      function getHistoryAiState(record) {
+        const status = getText(record && record.status).toLowerCase();
+        const result = getText(record && record.result);
+
+        if (status === "pending") {
+          return {
+            text: "处理中...",
+            isPending: true,
+            isError: false,
+          };
+        }
+
+        if (status === "failed") {
+          return {
+            text: result || "翻译失败",
+            isPending: false,
+            isError: true,
+          };
+        }
+
+        return {
+          text: result || "（无翻译结果）",
+          isPending: false,
+          isError: false,
+        };
       }
 
       function scrollToBottom(behavior) {
@@ -986,7 +1042,9 @@
           const parsed = parseTime(time);
           if (parsed) {
             timeEl.dateTime = parsed.toISOString();
-            timeEl.title = parsed.toLocaleString("zh-CN", {hour12: false});
+            timeEl.title = parsed.toLocaleString("zh-CN", {
+              hour12: false,
+            });
           }
 
           wrap.appendChild(timeEl);
@@ -998,6 +1056,7 @@
 
       function appendMessage(role, text, time, autoScroll) {
         hideEmpty();
+
         const message = buildMessage(role, text, time);
         messagesEl.appendChild(message);
 
@@ -1028,7 +1087,9 @@
         const parsed = parseTime(time);
         if (parsed) {
           timeEl.dateTime = parsed.toISOString();
-          timeEl.title = parsed.toLocaleString("zh-CN", {hour12: false});
+          timeEl.title = parsed.toLocaleString("zh-CN", {
+            hour12: false,
+          });
         }
       }
 
@@ -1057,7 +1118,7 @@
           () => {
             scrollToBottom("auto");
           },
-          {once: true}
+          { once: true }
         );
 
         bubble.appendChild(image);
@@ -1067,35 +1128,11 @@
         return message;
       }
 
-      function appendTypingMessage() {
-        const message = appendMessage("ai", "", new Date(), false);
-        message.classList.add("typing");
-        message.setAttribute("aria-label", "AI 正在翻译");
-
-        const bubble = message.querySelector(".bubble");
-        if (!bubble) {
-          scrollToBottom();
-          return message;
-        }
-
-        const dots = document.createElement("span");
-        dots.className = "dots";
-        dots.setAttribute("aria-hidden", "true");
-
-        for (let index = 0; index < 3; index += 1) {
-          const dot = document.createElement("span");
-          dot.className = "dot";
-          dots.appendChild(dot);
-        }
-
-        const screenReaderText = document.createElement("span");
-        screenReaderText.className = "sr-only";
-        screenReaderText.textContent = "AI 正在翻译";
-
-        bubble.appendChild(dots);
-        bubble.appendChild(screenReaderText);
+      function appendWaitingMessage(text) {
+        const message = appendMessage("ai", text, new Date(), false);
+        message.classList.add("waiting");
+        message.setAttribute("aria-label", text);
         scrollToBottom();
-
         return message;
       }
 
@@ -1104,7 +1141,7 @@
           return;
         }
 
-        messageEl.classList.remove("typing");
+        messageEl.classList.remove("waiting", "pending");
         messageEl.classList.toggle("error", Boolean(isError));
         messageEl.removeAttribute("aria-label");
 
@@ -1122,81 +1159,40 @@
         input.style.height = `${Math.min(input.scrollHeight, 120)}px`;
       }
 
-      function setBusy(busy) {
+      function setBusy(busy, label) {
         isBusy = busy;
         input.disabled = busy;
         imageInput.disabled = busy;
         imageButton.disabled = busy;
+        targetLangSelect.disabled = busy;
         sendButton.disabled = busy;
-        sendButton.textContent = busy ? "处理中" : "发送";
+        sendButton.textContent = busy ? label || "处理中" : "发送";
 
         if (!busy) {
           input.focus();
         }
       }
 
-      function stopPolling(job) {
-        if (!job) {
-          return;
+      function stopPolling() {
+        if (pollTimer !== null) {
+          clearInterval(pollTimer);
+          pollTimer = null;
         }
 
-        if (job.pollTimer !== null) {
-          clearInterval(job.pollTimer);
-          job.pollTimer = null;
+        if (pollTimeoutTimer !== null) {
+          clearTimeout(pollTimeoutTimer);
+          pollTimeoutTimer = null;
         }
 
-        if (activeJob === job) {
-          activeJob = null;
-        }
+        activeTaskId = null;
       }
 
-      function completeJob(job, latest, totalCount) {
-        if (activeJob !== job) {
+      async function pollTask(taskId, aiBubbleElement) {
+        if (pollInFlight || activeTaskId !== taskId) {
           return;
         }
 
-        const reply = getText(latest.ai);
-
-        if (!reply || reply === QUEUE_REPLY) {
-          return;
-        }
-
-        stopPolling(job);
-
-        setAiResult(job.aiMessage, reply, false, latest.time);
-        lastRecordKey = getRecordKey(latest);
-        lastHistoryCount = totalCount;
-
-        if (job.type === "text") {
-          input.value = "";
-          resizeInput();
-        }
-
-        setConnection("online");
-        setBusy(false);
-        scrollToBottom();
-      }
-
-      function failJob(job, message, toastMessage) {
-        if (activeJob !== job) {
-          return;
-        }
-
-        stopPolling(job);
-
-        setAiResult(job.aiMessage, message, true);
-        setConnection("offline");
-        setBusy(false);
-        showToast(toastMessage);
-        scrollToBottom();
-      }
-
-      async function pollHistory(job) {
-        if (!job || activeJob !== job || job.checking) {
-          return;
-        }
-
-        job.checking = true;
+        pollInFlight = true;
 
         try {
           const response = await fetch(`${API_BASE}/history`, {
@@ -1213,72 +1209,78 @@
             throw new Error("历史记录格式错误");
           }
 
-          if (activeJob !== job) {
+          if (activeTaskId !== taskId) {
             return;
           }
 
           setConnection("online");
 
-          const ordered = sortHistory(history);
-          if (!ordered.length) {
+          const record = history.find((item) => {
+            return item && String(item.task_id) === taskId;
+          });
+
+          if (!record) {
             return;
           }
 
-          const latest = ordered[ordered.length - 1];
-          const latestAi = getText(latest.ai);
+          const status = getText(record.status).toLowerCase();
 
-          if (!latestAi || latestAi === QUEUE_REPLY) {
+          if (status === "done") {
+            stopPolling();
+
+            const result = getText(record.result) || "翻译完成，但结果为空。";
+            setAiResult(aiBubbleElement, result, false, record.time);
+            setBusy(false);
             return;
           }
 
-          const latestKey = getRecordKey(latest);
-          const isNewRecord =
-            ordered.length > job.baselineCount ||
-            latestKey !== job.baselineKey;
+          if (status === "failed") {
+            stopPolling();
 
-          if (!isNewRecord) {
-            return;
+            const message = getText(record.result) || "翻译失败，请稍后重试。";
+            setAiResult(aiBubbleElement, message, true, record.time);
+            setBusy(false);
+            showToast("翻译失败，请稍后重试");
           }
-
-          if (
-            job.type === "text" &&
-            getText(latest.user) !== job.text
-          ) {
-            return;
-          }
-
-          completeJob(job, latest, ordered.length);
         } catch (error) {
-          console.error("轮询翻译结果失败:", error);
+          console.error("轮询任务状态失败:", error);
 
-          if (activeJob === job) {
+          if (activeTaskId === taskId) {
             setConnection("offline");
 
-            if (!job.pollErrorShown) {
-              job.pollErrorShown = true;
-              showToast("获取翻译结果失败，正在重试…");
+            if (!pollErrorShown) {
+              pollErrorShown = true;
+              showToast("查询任务状态失败，正在重试…");
             }
           }
         } finally {
-          job.checking = false;
+          pollInFlight = false;
         }
       }
 
-      function startPolling(job) {
-        if (activeJob && activeJob !== job) {
-          stopPolling(activeJob);
-        }
+      function startPolling(task_id, aiBubbleElement) {
+        stopPolling();
 
-        job.baselineKey = lastRecordKey;
-        job.baselineCount = lastHistoryCount;
-        job.pollErrorShown = false;
-        job.checking = false;
-        job.pollTimer = null;
-        activeJob = job;
+        const taskId = String(task_id);
+        activeTaskId = taskId;
+        pollErrorShown = false;
+        pollInFlight = false;
 
-        job.pollTimer = setInterval(() => {
-          pollHistory(job);
+        pollTimer = setInterval(() => {
+          pollTask(taskId, aiBubbleElement);
         }, POLL_INTERVAL);
+
+        pollTimeoutTimer = setTimeout(() => {
+          if (activeTaskId !== taskId) {
+            return;
+          }
+
+          stopPolling();
+          setAiResult(aiBubbleElement, "处理超时，请稍后重试。", true);
+          setConnection("offline");
+          setBusy(false);
+          showToast("任务处理超时");
+        }, POLL_TIMEOUT);
       }
 
       async function sendText() {
@@ -1298,25 +1300,9 @@
           return;
         }
 
-        setBusy(true);
+        const targetLang = targetLangSelect.value;
 
-        const userMessage = appendMessage("user", text, new Date());
-        input.value = "";
-        resizeInput();
-
-        const aiMessage = appendTypingMessage();
-
-        const job = {
-          type: "text",
-          text,
-          userMessage,
-          aiMessage,
-          baselineKey: "",
-          baselineCount: 0,
-          pollTimer: null,
-          pollErrorShown: false,
-          checking: false,
-        };
+        setBusy(true, "处理中");
 
         try {
           const response = await fetch(`${API_BASE}/chat`, {
@@ -1324,7 +1310,10 @@
             headers: {
               "Content-Type": "application/json",
             },
-            body: JSON.stringify({text}),
+            body: JSON.stringify({
+              text,
+              target_lang: targetLang,
+            }),
           });
 
           if (!response.ok) {
@@ -1343,49 +1332,24 @@
             throw new Error("服务器返回的数据格式错误");
           }
 
-          if (data.status === "done" && data.from_cache === true) {
-            const result = getText(data.result);
+          const taskId = getText(data.task_id);
 
-            if (!result) {
-              throw new Error("缓存结果为空");
-            }
-
-            setAiResult(aiMessage, result, false, new Date());
-            input.value = "";
-            resizeInput();
-            setConnection("online");
-            setBusy(false);
-            scrollToBottom();
-            return;
+          if (!taskId) {
+            throw new Error("服务器未返回 task_id");
           }
 
-          if (data.status === "pending") {
-            startPolling(job);
-            setConnection("online");
-            return;
-          }
+          appendMessage("user", text, new Date());
+          input.value = "";
+          resizeInput();
 
-          throw new Error("无法识别的翻译响应");
+          const aiMessage = appendWaitingMessage("AI 正在努力翻译中...");
+          setConnection("online");
+          startPolling(taskId, aiMessage);
         } catch (error) {
           console.error("发送文本消息失败:", error);
-
-          if (activeJob === job) {
-            failJob(
-              job,
-              "翻译失败，请检查后端服务后重试。",
-              "发送失败，请稍后重试"
-            );
-          } else {
-            setAiResult(
-              aiMessage,
-              "翻译失败，请检查后端服务后重试。",
-              true
-            );
-            setConnection("offline");
-            setBusy(false);
-            showToast("发送失败，请稍后重试");
-            scrollToBottom();
-          }
+          setConnection("offline");
+          setBusy(false);
+          showToast("发送失败，请稍后重试");
         }
       }
 
@@ -1416,43 +1380,12 @@
           return;
         }
 
-        let previewUrl;
-
-        try {
-          previewUrl = URL.createObjectURL(file);
-        } catch (error) {
-          console.error("创建图片预览失败:", error);
-          imageInput.value = "";
-          showToast("无法预览该图片");
-          return;
-        }
-
-        setBusy(true);
-        previewUrls.add(previewUrl);
-
-        const userMessage = appendImageMessage(
-          previewUrl,
-          file.name,
-          new Date()
-        );
-        const aiMessage = appendTypingMessage();
-
+        const targetLang = targetLangSelect.value;
         const formData = new FormData();
         formData.append("file", file);
-        imageInput.value = "";
+        formData.append("target_lang", targetLang);
 
-        const job = {
-          type: "image",
-          userMessage,
-          aiMessage,
-          baselineKey: "",
-          baselineCount: 0,
-          pollTimer: null,
-          pollErrorShown: false,
-          checking: false,
-        };
-
-        startPolling(job);
+        setBusy(true, "上传中");
 
         try {
           const response = await fetch(`${API_BASE}/upload`, {
@@ -1464,19 +1397,50 @@
             throw new Error(`HTTP ${response.status}`);
           }
 
-          if (activeJob === job) {
-            setConnection("online");
+          let data;
+
+          try {
+            data = await response.json();
+          } catch (error) {
+            throw new Error("服务器返回的数据不是有效的 JSON");
           }
+
+          if (!data || typeof data !== "object") {
+            throw new Error("服务器返回的数据格式错误");
+          }
+
+          const taskId = getText(data.task_id);
+
+          if (!taskId) {
+            throw new Error("服务器未返回 task_id");
+          }
+
+          let previewUrl = null;
+
+          try {
+            previewUrl = URL.createObjectURL(file);
+            previewUrls.add(previewUrl);
+          } catch (error) {
+            console.error("创建图片预览失败:", error);
+          }
+
+          if (previewUrl) {
+            appendImageMessage(previewUrl, file.name, new Date());
+          } else {
+            appendMessage("user", "[图片任务]", new Date());
+          }
+
+          const aiMessage = appendWaitingMessage("AI 正在分析图片...");
+          setConnection("online");
+          setBusy(true, "处理中");
+          startPolling(taskId, aiMessage);
         } catch (error) {
           console.error("图片上传失败:", error);
-
-          if (activeJob === job) {
-            failJob(
-              job,
-              "图片识别失败，请检查后端服务后重试。",
-              "图片上传失败，请稍后重试"
-            );
-          }
+          setConnection("offline");
+          setBusy(false);
+          showToast("图片上传失败，请稍后重试");
+        } finally {
+          imageInput.value = "";
         }
       }
 
@@ -1498,7 +1462,7 @@
 
           setConnection("online");
 
-          const ordered = sortHistory(history);
+          const ordered = sortRecordsByTime(history);
           const fragment = document.createDocumentFragment();
 
           ordered.forEach((record) => {
@@ -1506,20 +1470,29 @@
               return;
             }
 
-            const time = record.time;
+            const sourceText = getHistorySourceText(record);
+            const aiState = getHistoryAiState(record);
 
-            if (getText(record.user) !== "") {
-              fragment.appendChild(buildMessage("user", record.user, time));
+            fragment.appendChild(
+              buildMessage("user", sourceText, record.time)
+            );
+
+            const aiMessage = buildMessage(
+              "ai",
+              aiState.text,
+              record.time
+            );
+
+            if (aiState.isPending) {
+              aiMessage.classList.add("pending");
             }
 
-            if (getText(record.ai) !== "") {
-              fragment.appendChild(buildMessage("ai", record.ai, time));
+            if (aiState.isError) {
+              aiMessage.classList.add("error");
             }
+
+            fragment.appendChild(aiMessage);
           });
-
-          const latest = ordered[ordered.length - 1];
-          lastRecordKey = latest ? getRecordKey(latest) : "";
-          lastHistoryCount = ordered.length;
 
           if (fragment.firstChild) {
             messagesEl.insertBefore(fragment, messagesEl.firstChild);
@@ -1585,10 +1558,7 @@
       });
 
       window.addEventListener("beforeunload", () => {
-        if (activeJob && activeJob.pollTimer !== null) {
-          clearInterval(activeJob.pollTimer);
-          activeJob.pollTimer = null;
-        }
+        stopPolling();
 
         previewUrls.forEach((url) => {
           URL.revokeObjectURL(url);

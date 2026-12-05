@@ -38,11 +38,12 @@ def hybrid_search(query: str, k: int = 3, dsn: str = PG_DSN):
         LIMIT %(top)s
     ),
     keyword_search AS (
-        SELECT id,
-               row_number() OVER (ORDER BY ts_rank_cd(fts, query, 32) DESC) AS rank
-        FROM kb_terms, to_tsquery('simple', %(q)s) AS query
-        WHERE fts @@ query
-        LIMIT %(top)s
+    SELECT
+        t.id,
+        row_number() OVER (ORDER BY ts_rank_cd(t.fts, sub.qry, 32) DESC) AS rank
+    FROM kb_terms t,
+    LATERAL (SELECT websearch_to_tsquery('simple', %(q)s) AS qry) sub
+    WHERE t.fts @@ sub.qry
     ),
     rrf AS (
         SELECT COALESCE(v.id, k.id) AS id,
@@ -173,6 +174,28 @@ def ask(query: str, k: int = 2) -> str:
 
 def get_embedding(text: str) -> np.ndarray:
     """调硅基流动，返回归一化后的向量"""
+    # BGE‑large‑zh‑v1.5 安全字符上限，预留指令前缀空间
+    MAX_INPUT_CHAR = 1000
+    # if len(text) > MAX_INPUT_CHAR:
+    #     print(f"[EMBED] 输入文本超长，原始长度{len(text)}，截断至{MAX_INPUT_CHAR}", flush=True)
+    #     text = text[:MAX_INPUT_CHAR]
+    # 尝试在 1000 个字符内找最后一个标点符号，防止把话截断
+    cut_idx = max(
+        text.rfind('。', 0, MAX_INPUT_CHAR),
+        text.rfind('.', 0, MAX_INPUT_CHAR),
+        text.rfind('！', 0, MAX_INPUT_CHAR),
+        text.rfind('!', 0, MAX_INPUT_CHAR),
+        text.rfind('\n', 0, MAX_INPUT_CHAR)
+    )
+
+    # 如果找到了标点，就在标点处截断；否则强行截断
+    if cut_idx > MAX_INPUT_CHAR // 2:
+        text = text[:cut_idx + 1]
+    else:
+        text = text[:MAX_INPUT_CHAR]
+
+    print(f"[EMBED] 输入文本超长，已智能截断至 {len(text)} 字符", flush=True)
+
     resp = requests.post(
         # SILICON_URL,
         # headers={"Authorization": f"Bearer {SILICON_API_KEY}"},
@@ -184,10 +207,10 @@ def get_embedding(text: str) -> np.ndarray:
         timeout=60,
     )
     resp.raise_for_status()
-    vec = np.array(resp.json()["data"][0]["embedding"], dtype=np.float32)
-    return vec / np.linalg.norm(vec)   # 归一化，配合内积=余弦
-    # print(f"  向量模长: {np.linalg.norm(normalized):.6f}")  # 临时调试
-    # return normalized
+    data = resp.json()
+    vec = np.array(data["data"][0]["embedding"], dtype=np.float32)
+    norm_vec = vec / np.linalg.norm(vec)  # 归一化，配合内积=余弦
+    return norm_vec
 
 def ingest(docs: list[str], category: str = "term"):
     """
@@ -316,21 +339,21 @@ def search(query: str, k: int = 3, category: str | None = None) -> list[dict]:
         for c, s, t, sim in rows
     ]
 
-# if __name__ == "__main__":
-#     terms = [
-#         "RabbitMQ是消息队列，用来分发异步任务",
-#         "Redis适合做高速缓存，减少重复请求",
-#         "PostgreSQL用来持久化保存任务记录",
-#     ]
-#     ingest(terms)
 
-#检验search（）
-# if __name__ == "__main__":
-#     from rag import search
-#     for q in ["消息队列", "持久化", "死信"]:
-#         print(f"\n查询: {q}")
-#         for r in search(q, k=2):
-#             print(f"  [{r['category']}] {r['source']} -> {r['target']}  相似度={r['similarity']:.4f}")
+def retrieve_terms_for_translation(text: str, k: int = 5):
+    """专门给翻译用的术语检索，复用底层的hybrid_search"""
+    try:
+        results = hybrid_search(text, k=k)
+        if not results:
+            return ""
+        context = "\n".join([f"- {r['source']} 应译为 {r['target']}" for r in results])
+        return context
+    except Exception as e:
+        print(f"[WARN] 术语向量检索失败，降级跳过RAG，err={repr(e)}", flush=True)
+        # 检索出错返回空字符串，translate_with_rag就不带术语约束继续翻译
+        return ""
 
 if __name__ == "__main__":
-    print(ask("消息队列的持久化机制"))
+    long_str = "测试" * 1500   # 模拟超长OCR文本
+    emb = get_embedding(long_str)
+    print("向量维度：", emb.shape)

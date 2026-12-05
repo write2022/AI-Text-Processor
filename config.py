@@ -4,6 +4,11 @@ from dotenv import load_dotenv
 # 加载本地 .env，线上环境变量会优先覆盖
 load_dotenv()
 
+LANG_MAP = {
+    "zh": "中文",
+    "en": "英文"
+}
+
 PG_DSN = os.getenv("PG_DSN", "host=localhost port=5432 dbname=ai_project user=postgres password=123456")
 
 SILICON_API_KEY = os.getenv("SILICON_API_KEY")

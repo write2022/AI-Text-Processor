@@ -6,10 +6,10 @@ import uuid
 from database import create_pending_task
 
 
-def publish_task(query: str, target_lang: str = "en") -> str:
+def publish_task(query: str, target_lang: str = "zh", task_type: str = "text") -> str:
     task_id = str(uuid.uuid4())
 
-    create_pending_task(task_id, query, target_lang)
+    create_pending_task(task_id, query, target_lang, task_type)
 
     # 1. 写入 PostgreSQL，状态为 pending
     #pending 翻译：等待中 / 待处理，这条任务已经创建好了、存入数据库，**但是还没有开始后台处理**
@@ -40,31 +40,39 @@ def publish_task(query: str, target_lang: str = "en") -> str:
     params = pika.ConnectionParameters(
         host="localhost",
         port=5672,
-        credentials=credentials
+        credentials=credentials,
+        #连接参数加 heartbeat
+        heartbeat = 600,  # 新增：600 秒心跳保活
+        blocked_connection_timeout = 300  # 新增：阻塞超时
     )
 
     connection = pika.BlockingConnection(params)
     channel = connection.channel()
     # 1. 声明队列（只写队列名 + durable=True）
-    channel.queue_declare(queue="rag_queue",
-    durable=True,
-    arguments={
-        "x-dead-letter-exchange": "translate.task.dlx",
-        "x-dead-letter-routing-key": "rag.dead"
-    }
-)
-
+    # channel.queue_declare(queue="translate.task",
+    #                       durable=True,
+    #                       arguments={
+    #                           "x-dead-letter-exchange": "translate.task.dlx",
+    #                           # "x-dead-letter-routing-key": "translate.dead"
+    #                       }
+    #                       )
+    channel.exchange_declare(exchange='translate.exchange',
+                             exchange_type='direct', durable=True)
+    # channel.queue_bind(queue="translate.task",
+    #                    exchange="translate.exchange",
+    #                    routing_key="translate")
     # 2. 组装消息
     message = json.dumps({
         "task_id": task_id,
         "source_text": query,
         "target_lang": target_lang,
+        "task_type": task_type,
     })
 
     # 3. 发布消息，这里才放 properties
     channel.basic_publish(
-        exchange='',
-        routing_key='rag_queue',
+        exchange='translate.exchange',
+        routing_key='translate',
         body=message,
         properties=pika.BasicProperties(delivery_mode=2)
     )
@@ -78,6 +86,7 @@ def publish_task(query: str, target_lang: str = "en") -> str:
     return task_id
 
 if __name__ == "__main__":
-    # 测试发送一个任务
-    tid = publish_task("什么用来存任务记录？")
-    print("已投递 task_id =", tid)
+    # tid = publish_task("text.jpg", target_lang="zh", task_type="ocr")
+    # print("发送 ocr 任务 id：", tid)
+    tid = publish_task("hello world test dlq requeue", target_lang="zh", task_type="text")
+    print(f"发送任务 task_id={tid}")

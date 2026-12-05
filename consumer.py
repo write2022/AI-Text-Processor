@@ -3,6 +3,11 @@ import json
 from rag import ask
 import psycopg2
 
+from ocr import get_text
+from config import LANG_MAP
+import requests
+from rag import retrieve_terms_for_translation
+
 from database import save_task_result
 import requests
 
@@ -23,7 +28,7 @@ from config import (
 )
 
 
-def translate(text, target_lang="English"):
+def  translate(text, target_lang="English"):
     resp = requests.post(
         DEEPSEEK_CHAT_URL,
         headers={
@@ -44,15 +49,112 @@ def translate(text, target_lang="English"):
         timeout=30,
     )
 
-    if resp.status_code != 200:
-        print("HTTP", resp.status_code)
-        print(resp.text)
-        resp.raise_for_status()
-
-
+    # if resp.status_code != 200:
+    #     print("HTTP", resp.status_code)
+    #     print(resp.text)
+    #     resp.raise_for_status()
+    #
+    #
+    # resp.raise_for_status()
+    # return resp.json()["choices"][0]["message"]["content"].strip()
     resp.raise_for_status()
     return resp.json()["choices"][0]["message"]["content"].strip()
 
+def translate_with_rag(text, target_lang: str, n_candidates=3):
+    # 语言代码转模型可读自然语言
+    lang_name = LANG_MAP.get(target_lang)
+    if not lang_name:
+        raise ValueError(f"不支持的目标语言代码: {target_lang}")
+
+    # 1. 混合检索命中的术语
+    term_context = retrieve_terms_for_translation(text)
+
+    system_prompt = f"你是专业翻译引擎。把用户给的文本翻译成{target_lang}，只输出译文，不要任何解释。\n"
+    if term_context:
+        system_prompt += f"【强制术语约束】：\n{term_context}\n请严格遵循上述术语译法。"
+
+    #candidates：JSONB 字段，用来存多份候选译文。
+    candidates = []
+    for i in range(n_candidates):
+        resp = requests.post(
+            DEEPSEEK_CHAT_URL,
+            headers={"Authorization": f"Bearer {DEEPSEEK_API_KEY}", "Content-Type": "application/json"},
+            json={
+                "model": "deepseek-chat",
+                "messages": [
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": text},
+                ],
+                "temperature": 0.5 + i * 0.2  # 温度递增，生成不同版本
+            },
+            timeout=30,
+        )
+        resp.raise_for_status()
+        candidates.append(resp.json()["choices"][0]["message"]["content"].strip())
+
+    return candidates, term_context
+
+def select_best_candidate(candidates, source_text):
+    """用 LLM 当裁判，选最优译文"""
+    if len(candidates) == 1:
+        return candidates[0]
+
+    candidates_text = "\n".join([f"【候选 {i + 1}】: {c}" for i, c in enumerate(candidates)])
+    judge_prompt = f"""你是一个严苛的翻译质检员。原文：{source_text}
+    请从以下 {len(candidates)} 个候选译文中，选择最准确、最通顺的一个。
+    {candidates_text}
+
+    请直接输出最优候选的序号（只需输出数字，例如：2）"""
+
+    resp = requests.post(
+        DEEPSEEK_CHAT_URL,
+        headers={"Authorization": f"Bearer {DEEPSEEK_API_KEY}", "Content-Type": "application/json"},
+        json={
+            "model": "deepseek-chat",
+            "messages": [{"role": "user", "content": judge_prompt}],
+            "temperature": 0.1  # 裁判要理性，温度设低
+        },
+        timeout=30,
+    )
+    resp.raise_for_status()
+    best_idx_str = resp.json()["choices"][0]["message"]["content"].strip()
+
+    try:
+        best_idx = int(best_idx_str) - 1
+        if 0 <= best_idx < len(candidates):
+            return candidates[best_idx]
+    except ValueError:
+        pass
+
+    return candidates[0]  # 兜底返回第一个
+#- `result`：最终选定好的那一条,`candidates`：本次生成出来的全部备选集合
+
+def repair_ocr_text(text):
+    """用大模型修复 OCR 的乱码和断行"""
+    prompt = (
+        "你是一个文本修复助手。以下是一段 OCR 识别出的文本，"
+        "可能包含乱码、错字或断行。请修复它，只输出修复后的纯文本，不要解释：\n"
+        f"{text}"
+    )
+    try:
+        resp = requests.post(
+            DEEPSEEK_CHAT_URL,
+            headers={
+                "Authorization": f"Bearer {DEEPSEEK_API_KEY}",
+                "Content-Type": "application/json",
+            },
+            json={
+                "model": "deepseek-chat",
+                "messages": [{"role": "user", "content": prompt}],
+                "temperature": 0.1,
+            },
+            timeout=30,
+        )
+        resp.raise_for_status()
+        return resp.json()["choices"][0]["message"]["content"].strip()
+    except Exception as e:
+        print(f"OCR 文本修复失败，使用原文本: {e}", flush=True)
+        return text
 
 def rag_callback(ch, method, properties, body):
     data = json.loads(body)
@@ -103,54 +205,78 @@ def rag_callback(ch, method, properties, body):
         save_task_result(task_id, error=str(e))
         ch.basic_nack(delivery_tag=method.delivery_tag, requeue=False)
 
-# def callback(ch, method, properties, body):
-#     try:
-#         data = json.loads(body.decode('utf-8'))
-#         print("===== 收到翻译任务 =====")
-#         print(f"task_id: {data['task_id']}")
-#         print(f"原文：{data['source_text']}")
-#         print(f"目标语言：{data['target_lang']}")
-#
-#         result = translate(data["source_text"], data["target_lang"])
-#         print(f"译文：{result}")
-#
-#         ch.basic_ack(delivery_tag=method.delivery_tag)
-#         print("已 ack\n")
-
 def callback(channel, method, properties, body):
     #flush=True的含义：强制立刻清空缓冲区，把缓冲区里的内容马上打印到终端，不等攒数据、不等换行
     try:
         data = json.loads(body)
-        print("\n===== 收到翻译任务 =====")
+        print("\n===== 收到任务 =====", flush=True)
         task_id = data["task_id"]
+        task_type = data.get("task_type", "text")
+        source_text = data["source_text"]
+        target_lang = data.get("target_lang", "zh")
+
         print("task_id:", task_id, flush=True)
-        print("原文：", data["source_text"])
-        print("目标语言：", data["target_lang"])
-        result = translate(data["source_text"], data["target_lang"])
-        if not result:
+        print("原文：", source_text, flush=True)
+        print("目标语言：", target_lang, flush=True)
+
+        # # ===== 测试死信：在这里加这一行 =====
+        # raise Exception("test dlq simulate error")
+        # # ==================================
+
+        # 1. 根据任务类型获取待翻译文本
+        # if task_type == "ocr":
+        #     print(f"正在 OCR 识别图片: {source_text}", flush=True)
+        #     ocr_lines = get_text(source_text)
+        #     if not ocr_lines:
+        #         raise RuntimeError("图片中未识别出文字")
+        #     text_to_translate = "\n".join(ocr_lines)
+        #     print(f"OCR 识别完成，文本长度: {len(text_to_translate)}", flush=True)
+        # else:
+        #     text_to_translate = source_text
+        text_to_translate = None
+        if task_type == "ocr":
+            print(f"正在 OCR 识别图片: {source_text}", flush=True)
+            ocr_lines = get_text(source_text)
+            if not ocr_lines:
+                raise RuntimeError("图片中未识别出文字")
+            raw_text = "\n".join(ocr_lines)
+            # 新增：调用大模型修复乱码/断行
+            print(f"OCR 原始长度: {len(raw_text)}，正在调用大模型修复...", flush=True)
+            text_to_translate = repair_ocr_text(raw_text)
+            print(f"修复完成，修复后长度: {len(text_to_translate)}", flush=True)
+        elif task_type == "text":
+            text_to_translate = source_text
+        else:
+            raise ValueError(f"不支持的 task_type: {task_type}")
+
+        # 判空校验
+        if not text_to_translate or not text_to_translate.strip():
+            raise RuntimeError("待翻译文本为空")
+
+        # 2. 调用 RAG 增强翻译（内部已包含降级逻辑）
+        candidates, term_context = translate_with_rag(text_to_translate, target_lang)
+        best_result = select_best_candidate(candidates, text_to_translate)
+
+
+        if not best_result:
             raise RuntimeError("模型返回空内容")
-        print("译文：", result)
-        # 写入数据库，把pending改为done
-        save_task_result(task_id, result=result)
+
+        # 3. 落库（带 RAG 上下文和多候选）
+        save_task_result(
+            task_id,
+            result=best_result,
+            candidates=candidates,
+            score=None,
+            rag_reference=term_context
+        )
+
+        print("处理成功，已 ack", flush=True)
         channel.basic_ack(delivery_tag=method.delivery_tag)
-        print("已 ack")
+
     except Exception as e:
-        # print("!! 处理失败，消息进 DLQ：", type(e).__name__, e)
-        # channel.basic_nack(delivery_tag=method.delivery_tag, requeue=False)
-        print("!! 处理失败，消息进 DLQ：", repr(e))
+        print("!! 处理失败，消息进 DLQ：", repr(e), flush=True)
+        save_task_result(task_id, error=str(e))
         channel.basic_nack(delivery_tag=method.delivery_tag, requeue=False)
-
-
-    # # 后面这里可以加上调用翻译、写入PostgreSQL的逻辑
-    # print("模拟翻译完成\n")
-    #
-    # # 确认消息消费成功
-    # ch.basic_ack(delivery_tag=method.delivery_tag)
-
-    #翻译
-
-
-
 
 def main():
     # credentials = pika.PlainCredentials(RABBITMQ_USER, RABBITMQ_PASS)
@@ -197,7 +323,7 @@ def main():
     channel.queue_bind(
         queue="translate.task.dlq",
         exchange="translate.task.dlx",
-        routing_key="translate.task",
+        routing_key="translate",
     )
 
     # RAG 队列
@@ -206,7 +332,7 @@ def main():
         durable=True,
         arguments={
             'x-dead-letter-exchange': 'translate.task.dlx',
-            'x-dead-letter-routing-key': 'rag.dead'
+            'x-dead-letter-routing-key': 'translate.dead'
         }
     )
 
@@ -214,7 +340,10 @@ def main():
     channel.queue_declare(
         queue="translate.task",
         durable=True,
-        arguments={"x-dead-letter-exchange": "translate.task.dlx"},
+        arguments={
+            "x-dead-letter-exchange": "translate.task.dlx",
+            "x-dead-letter-routing-key": "translate.dead"
+        }
     )
 
     # 绑定：translate.exchange + routing_key=translate → 送到 translate.task
