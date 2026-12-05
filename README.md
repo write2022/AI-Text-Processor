@@ -27,6 +27,10 @@
 4. 启动消费者：运行 `python consumer.py`
 5. 浏览器访问：`http://127.0.0.1:5000`
 
+## 效果展示
+<img width="647" height="644" alt="屏幕截图 2026-12-06 003249" src="https://github.com/user-attachments/assets/ae504d6a-39de-4a51-9d2d-ee1db2459e8e" />
+
+
 ## 架构说明
 - **Web 层**：`app.py` 负责路由与状态机流转。
 - **消息层**：`consumer.py` 执行核心业务，`dlq_worker.py` 负责死信兜底。
