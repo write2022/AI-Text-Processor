@@ -174,6 +174,42 @@
       }
     }
 
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .dead-letter-button {
+      height: 32px;
+      padding: 0 12px;
+      border: 1px solid #ef4444;
+      border-radius: 9px;
+      background: #ef4444;
+      color: #fff;
+      font-size: 12px;
+      font-weight: 600;
+      white-space: nowrap;
+      cursor: pointer;
+      transition: background-color 0.18s ease, border-color 0.18s ease,
+        transform 0.18s ease;
+    }
+
+    .dead-letter-button:hover {
+      border-color: #dc2626;
+      background: #dc2626;
+    }
+
+    .dead-letter-button:active {
+      transform: translateY(1px);
+    }
+
+    .dead-letter-button:focus-visible {
+      outline: 2px solid rgba(239, 68, 68, 0.35);
+      outline-offset: 2px;
+    }
+
     .chat {
       flex: 1;
       min-height: 0;
@@ -565,6 +601,165 @@
       transform: translate(-50%, 0);
     }
 
+    .modal-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      background: rgba(15, 23, 42, 0.55);
+    }
+
+    .dead-modal {
+      width: min(620px, 100%);
+      max-height: min(82vh, 720px);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      border-radius: 18px;
+      background: #fff;
+      box-shadow: 0 24px 80px rgba(15, 23, 42, 0.28);
+    }
+
+    .dead-modal-header {
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 18px 20px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .dead-modal-title {
+      margin: 0;
+      font-size: 17px;
+      line-height: 1.3;
+      font-weight: 700;
+    }
+
+    .dead-modal-close {
+      width: 32px;
+      height: 32px;
+      display: grid;
+      place-items: center;
+      padding: 0;
+      border: 0;
+      border-radius: 9px;
+      background: #f3f4f6;
+      color: #4b5563;
+      font-size: 16px;
+      font-weight: 700;
+      line-height: 1;
+      cursor: pointer;
+      transition: background-color 0.18s ease, color 0.18s ease;
+    }
+
+    .dead-modal-close:hover {
+      background: #e5e7eb;
+      color: #111827;
+    }
+
+    .dead-modal-close:focus-visible {
+      outline: 2px solid rgba(37, 99, 235, 0.45);
+      outline-offset: 2px;
+    }
+
+    .dead-letter-list {
+      flex: 1 1 auto;
+      min-height: 0;
+      padding: 16px 20px 20px;
+      overflow-y: auto;
+    }
+
+    .dead-empty {
+      padding: 32px 16px;
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1.6;
+      text-align: center;
+    }
+
+    .dead-task {
+      padding: 14px;
+      border: 1px solid #e5eaf1;
+      border-radius: 12px;
+      background: #f9fafb;
+    }
+
+    .dead-task + .dead-task {
+      margin-top: 10px;
+    }
+
+    .dead-task-header {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .dead-task-id {
+      min-width: 0;
+      color: #334155;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12px;
+      line-height: 1.5;
+      overflow-wrap: anywhere;
+    }
+
+    .dead-task-time {
+      color: #9aa3b2;
+      font-size: 11px;
+      line-height: 1.5;
+      white-space: nowrap;
+    }
+
+    .dead-task-reason {
+      margin: 9px 0 0;
+      color: #475569;
+      font-size: 13px;
+      line-height: 1.55;
+      overflow-wrap: anywhere;
+    }
+
+    .dead-task-actions {
+      display: flex;
+      justify-content: flex-end;
+      margin-top: 11px;
+    }
+
+    .requeue-button {
+      height: 30px;
+      padding: 0 12px;
+      border: 1px solid var(--accent);
+      border-radius: 8px;
+      background: var(--accent);
+      color: #fff;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background-color 0.18s ease, border-color 0.18s ease,
+        opacity 0.18s ease;
+    }
+
+    .requeue-button:hover:not(:disabled) {
+      border-color: var(--accent-dark);
+      background: var(--accent-dark);
+    }
+
+    .requeue-button:disabled {
+      opacity: 0.6;
+      cursor: not-allowed;
+    }
+
+    .requeue-button:focus-visible {
+      outline: 2px solid rgba(37, 99, 235, 0.45);
+      outline-offset: 2px;
+    }
+
     .sr-only {
       position: absolute;
       width: 1px;
@@ -722,6 +917,36 @@
       }
     }
 
+    @media (max-width: 640px) {
+      .header-actions {
+        gap: 6px;
+      }
+
+      .dead-letter-button {
+        height: 28px;
+        padding: 0 9px;
+        font-size: 11px;
+      }
+
+      .dead-modal {
+        max-height: 86vh;
+      }
+
+      .dead-modal-header {
+        padding: 14px 16px;
+      }
+
+      .dead-letter-list {
+        padding: 12px 16px 16px;
+      }
+    }
+
+    @media (max-width: 480px) {
+      .connection {
+        display: none;
+      }
+    }
+
     @media (prefers-reduced-motion: reduce) {
 
       .message,
@@ -733,7 +958,10 @@
       .composer-box,
       .send-button,
       .image-button,
-      .lang-select {
+      .lang-select,
+      .dead-letter-button,
+      .dead-modal-close,
+      .requeue-button {
         transition: none;
       }
     }
@@ -750,9 +978,20 @@
           <p>文字翻译 · 图片 OCR 翻译</p>
         </div>
       </div>
-      <div id="connection" class="connection" data-state="loading" role="status" aria-live="polite">
-        <span class="connection-dot" aria-hidden="true"></span>
-        <span id="connection-label">连接中</span>
+      <div class="header-actions">
+        <button
+          type="button"
+          id="deadLetterButton"
+          class="dead-letter-button"
+          aria-haspopup="dialog"
+          aria-controls="deadLetterModal"
+        >
+          死信管理
+        </button>
+        <div id="connection" class="connection" data-state="loading" role="status" aria-live="polite">
+          <span class="connection-dot" aria-hidden="true"></span>
+          <span id="connection-label">连接中</span>
+        </div>
       </div>
     </header>
 
@@ -800,13 +1039,36 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
+  <div id="deadLetterModal" class="modal-overlay" hidden>
+    <div
+      class="dead-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="deadLetterTitle"
+    >
+      <div class="dead-modal-header">
+        <h2 id="deadLetterTitle" class="dead-modal-title">死信任务列表</h2>
+        <button
+          type="button"
+          id="deadLetterClose"
+          class="dead-modal-close"
+          aria-label="关闭"
+        >
+          X
+        </button>
+      </div>
+      <div id="deadLetterList" class="dead-letter-list" aria-live="polite">
+        <div class="dead-empty">加载中...</div>
+      </div>
+    </div>
+  </div>
+
   <script>
     (() => {
       "use strict";
 
       const API_BASE = "http://127.0.0.1:5000";
       const POLL_INTERVAL = 2000;
-      const POLL_TIMEOUT = 180000;
 
       const chatEl = document.getElementById("chat");
       const messagesEl = document.getElementById("messages");
@@ -819,6 +1081,10 @@
       const imageButton = document.getElementById("image-button");
       const imageInput = document.getElementById("imageInput");
       const targetLangSelect = document.getElementById("targetLang");
+      const deadLetterButton = document.getElementById("deadLetterButton");
+      const deadLetterModal = document.getElementById("deadLetterModal");
+      const deadLetterClose = document.getElementById("deadLetterClose");
+      const deadLetterList = document.getElementById("deadLetterList");
       const toast = document.getElementById("toast");
       const connection = document.getElementById("connection");
       const connectionLabel = document.getElementById("connection-label");
@@ -829,7 +1095,6 @@
       let isBusy = false;
       let historyLoaded = false;
       let pollTimer = null;
-      let pollTimeoutTimer = null;
       let activeTaskId = null;
       let pollInFlight = false;
       let pollErrorShown = false;
@@ -1179,11 +1444,6 @@
           pollTimer = null;
         }
 
-        if (pollTimeoutTimer !== null) {
-          clearTimeout(pollTimeoutTimer);
-          pollTimeoutTimer = null;
-        }
-
         activeTaskId = null;
       }
 
@@ -1262,25 +1522,31 @@
         stopPolling();
 
         const taskId = String(task_id);
+        let pollCount = 0;
         activeTaskId = taskId;
         pollErrorShown = false;
         pollInFlight = false;
 
         pollTimer = setInterval(() => {
-          pollTask(taskId, aiBubbleElement);
-        }, POLL_INTERVAL);
+          pollCount += 1;
 
-        pollTimeoutTimer = setTimeout(() => {
-          if (activeTaskId !== taskId) {
+          if (pollCount > 15) {
+            clearInterval(pollTimer);
+            pollTimer = null;
+            activeTaskId = null;
+
+            setAiResult(
+              aiBubbleElement,
+              "AI 正在进行深度自检，耗时较长，请稍后刷新页面查看历史记录。",
+              false
+            );
+
+            setBusy(false);
             return;
           }
 
-          stopPolling();
-          setAiResult(aiBubbleElement, "处理超时，请稍后重试。", true);
-          setConnection("offline");
-          setBusy(false);
-          showToast("任务处理超时");
-        }, POLL_TIMEOUT);
+          pollTask(taskId, aiBubbleElement);
+        }, POLL_INTERVAL);
       }
 
       async function sendText() {
@@ -1520,6 +1786,170 @@
           historyLoaded = true;
         }
       }
+
+      function createDeadEmpty(text) {
+        const empty = document.createElement("div");
+        empty.className = "dead-empty";
+        empty.textContent = text;
+        return empty;
+      }
+
+      function createDeadTaskElement(task) {
+        const taskId = getText(task && task.task_id);
+        const failReason = getText(task && task.fail_reason);
+        const createdAt = getText(task && task.created_at);
+
+        const card = document.createElement("article");
+        card.className = "dead-task";
+
+        const header = document.createElement("div");
+        header.className = "dead-task-header";
+
+        const idEl = document.createElement("div");
+        idEl.className = "dead-task-id";
+        idEl.textContent = `task_id：${taskId || "（未知）"}`;
+
+        const timeEl = document.createElement("div");
+        timeEl.className = "dead-task-time";
+        timeEl.textContent = `created_at：${createdAt || "未知"}`;
+
+        header.appendChild(idEl);
+        header.appendChild(timeEl);
+
+        const reason = document.createElement("p");
+        reason.className = "dead-task-reason";
+        reason.textContent = `fail_reason：${failReason || "未知"}`;
+
+        const actions = document.createElement("div");
+        actions.className = "dead-task-actions";
+
+        const requeueButton = document.createElement("button");
+        requeueButton.type = "button";
+        requeueButton.className = "requeue-button";
+        requeueButton.textContent = "重投";
+        requeueButton.disabled = !taskId;
+        requeueButton.addEventListener("click", () => {
+          requeueDeadTask(taskId, card, requeueButton);
+        });
+
+        actions.appendChild(requeueButton);
+        card.appendChild(header);
+        card.appendChild(reason);
+        card.appendChild(actions);
+        return card;
+      }
+
+      function refreshDeadEmptyState() {
+        if (deadLetterList.querySelector(".dead-task")) {
+          return;
+        }
+
+        deadLetterList.replaceChildren(createDeadEmpty("暂无死信任务"));
+      }
+
+      async function requeueDeadTask(taskId, card, button) {
+        const id = getText(taskId);
+
+        if (!id || button.disabled) {
+          return;
+        }
+
+        const originalText = button.textContent;
+        button.disabled = true;
+        button.textContent = "重投中...";
+
+        try {
+          const response = await fetch(
+            `${API_BASE}/requeue/${encodeURIComponent(id)}`,
+            {
+              method: "POST",
+            }
+          );
+
+          if (!response.ok) {
+            throw new Error(`HTTP ${response.status}`);
+          }
+
+          alert("任务已重新投递");
+          card.remove();
+          refreshDeadEmptyState();
+        } catch (error) {
+          console.error("重新投递死信任务失败:", error);
+          alert("重新投递失败，请稍后重试");
+          button.disabled = false;
+          button.textContent = originalText;
+        }
+      }
+
+      async function loadDeadTasks() {
+        deadLetterList.replaceChildren(createDeadEmpty("正在加载..."));
+
+        try {
+          const response = await fetch(`${API_BASE}/dead_tasks`, {
+            cache: "no-store",
+          });
+
+          if (!response.ok) {
+            throw new Error(`HTTP ${response.status}`);
+          }
+
+          const tasks = await response.json();
+
+          if (!Array.isArray(tasks)) {
+            throw new Error("死信任务格式错误");
+          }
+
+          if (!tasks.length) {
+            deadLetterList.replaceChildren(createDeadEmpty("暂无死信任务"));
+            return;
+          }
+
+          const fragment = document.createDocumentFragment();
+
+          tasks.forEach((task) => {
+            if (task) {
+              fragment.appendChild(createDeadTaskElement(task));
+            }
+          });
+
+          deadLetterList.replaceChildren(fragment);
+
+          if (!deadLetterList.querySelector(".dead-task")) {
+            deadLetterList.replaceChildren(createDeadEmpty("暂无死信任务"));
+          }
+        } catch (error) {
+          console.error("加载死信任务失败:", error);
+          deadLetterList.replaceChildren(
+            createDeadEmpty("死信任务加载失败，请稍后重试")
+          );
+        }
+      }
+
+      function openDeadLetterModal() {
+        deadLetterModal.hidden = false;
+        loadDeadTasks();
+        deadLetterClose.focus();
+      }
+
+      function closeDeadLetterModal() {
+        deadLetterModal.hidden = true;
+        deadLetterButton.focus();
+      }
+
+      deadLetterButton.addEventListener("click", openDeadLetterModal);
+      deadLetterClose.addEventListener("click", closeDeadLetterModal);
+
+      deadLetterModal.addEventListener("click", (event) => {
+        if (event.target === deadLetterModal) {
+          closeDeadLetterModal();
+        }
+      });
+
+      document.addEventListener("keydown", (event) => {
+        if (event.key === "Escape" && !deadLetterModal.hidden) {
+          closeDeadLetterModal();
+        }
+      });
 
       imageButton.addEventListener("click", () => {
         if (!isBusy) {

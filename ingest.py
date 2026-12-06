@@ -5,7 +5,7 @@ import os
 import psycopg2
 from psycopg2.extras import execute_batch
 
-from config import SILICON_EMBED_URL, SILICON_API_KEY, PG_DSN
+from config import SILICON_EMBED_URL, SILICON_API_KEY, PG_DSN,EMBED_MODEL
 
 MODEL= "BAAI/bge-m3"
 DIM = 1024
@@ -39,8 +39,22 @@ def get_embeddings(texts: list[str]) -> np.ndarray:
 
 
 def get_embedding(text: str) -> np.ndarray:
-    """兼容旧调用：单条向量化"""
-    return get_embeddings([text])[0]
+    """调硅基流动，返回归一化后的向量"""
+    MAX_INPUT_CHAR = 600  # 仅兜底防御极端超长单句
+    if len(text) > MAX_INPUT_CHAR:
+        print(f"[EMBED] 单句超长，截断 {len(text)} → {MAX_INPUT_CHAR}", flush=True)
+        text = text[:MAX_INPUT_CHAR]
+
+    resp = requests.post(
+        SILICON_EMBED_URL,
+        headers={"Authorization": f"Bearer {SILICON_API_KEY}"},
+        json={"model": EMBED_MODEL, "input": [text]},
+        timeout=60,
+    )
+    resp.raise_for_status()
+    data = resp.json()
+    vec = np.array(data["data"][0]["embedding"], dtype=np.float32)
+    return vec / np.linalg.norm(vec)
 
 def read_pairs(folder: str) -> list[tuple[str, str, str]]:
     """

@@ -97,14 +97,16 @@ def translate_with_rag(text, target_lang: str, n_candidates=3):
 def select_best_candidate(candidates, source_text):
     """用 LLM 当裁判，选最优译文"""
     if len(candidates) == 1:
-        return candidates[0]
+        return candidates[0], 90.0
 
     candidates_text = "\n".join([f"【候选 {i + 1}】: {c}" for i, c in enumerate(candidates)])
     judge_prompt = f"""你是一个严苛的翻译质检员。原文：{source_text}
-    请从以下 {len(candidates)} 个候选译文中，选择最准确、最通顺的一个。
+    请从以下 {len(candidates)} 个候选译文中，选择最准确、最通顺的一个，并给出它的得分（0-100）。
     {candidates_text}
 
-    请直接输出最优候选的序号（只需输出数字，例如：2）"""
+    请按以下格式输出（只输出两行，不要解释）：
+    序号: 2
+    分数: 95"""
 
     resp = requests.post(
         DEEPSEEK_CHAT_URL,
@@ -117,17 +119,72 @@ def select_best_candidate(candidates, source_text):
         timeout=30,
     )
     resp.raise_for_status()
-    best_idx_str = resp.json()["choices"][0]["message"]["content"].strip()
+    # best_idx_str = resp.json()["choices"][0]["message"]["content"].strip()
+    content = resp.json()["choices"][0]["message"]["content"].strip()
+
+    import re
+    best_idx = 0
+    score = 0.0
+
+    # 尝试提取序号
+    idx_match = re.search(r'序号:\s*(\d+)', content)
+    if idx_match:
+        best_idx = int(idx_match.group(1)) - 1
+        if best_idx < 0 or best_idx >= len(candidates):
+            best_idx = 0
+
+    # 尝试提取分数
+    score_match = re.search(r'分数:\s*(\d+)', content)
+    if score_match:
+        score = float(score_match.group(1))
+
+    return candidates[best_idx], score
+
+#     try:
+#         best_idx = int(best_idx_str) - 1
+#         if 0 <= best_idx < len(candidates):
+#             return candidates[best_idx]
+#     except ValueError:
+#         pass
+#
+#     return candidates[0]  # 兜底返回第一个
+# #- `result`：最终选定好的那一条,`candidates`：本次生成出来的全部备选集合
+
+def check_terminology_consistency(source, result, term_context):
+    """只做术语校验，若命中术语表则校验，否则直接返回原结果"""
+    # 条件触发：只有命中了 RAG 术语，才启动自检
+    if not term_context:
+        return result
+
+    prompt = f"""下面是一段原文、它的译文、以及必须遵守的术语对照表。
+【术语表】
+{term_context}
+【原文】
+{source}
+【译文】
+{result}
+
+请只做两件事：
+1) 找出译文中违反术语表的词并改正；
+2) 指出原文有但译文漏掉的内容。
+若都无问题，原样输出译文，不加解释。"""
 
     try:
-        best_idx = int(best_idx_str) - 1
-        if 0 <= best_idx < len(candidates):
-            return candidates[best_idx]
-    except ValueError:
-        pass
+        resp = requests.post(
+            DEEPSEEK_CHAT_URL,
+            headers={"Authorization": f"Bearer {DEEPSEEK_API_KEY}", "Content-Type": "application/json"},
+            json={"model": "deepseek-chat", "messages": [{"role": "user", "content": prompt}], "temperature": 0.1},
+            timeout=30, # 必须设 timeout，防止卡死
+        )
+        resp.raise_for_status()
+        checked_result = resp.json()["choices"][0]["message"]["content"].strip()
+        print(">>> [自检] 术语一致性校验完成", flush=True)
+        return checked_result
+    except Exception as e:
+        # 极其重要：自检失败必须静默降级，绝不能让正常任务进死信
+        print(f">>> [自检] 术语校验失败，使用原译文: {e}", flush=True)
+        return result
 
-    return candidates[0]  # 兜底返回第一个
-#- `result`：最终选定好的那一条,`candidates`：本次生成出来的全部备选集合
 
 def repair_ocr_text(text):
     """用大模型修复 OCR 的乱码和断行"""
@@ -255,18 +312,23 @@ def callback(channel, method, properties, body):
 
         # 2. 调用 RAG 增强翻译（内部已包含降级逻辑）
         candidates, term_context = translate_with_rag(text_to_translate, target_lang)
-        best_result = select_best_candidate(candidates, text_to_translate)
-
+        # best_result = select_best_candidate(candidates, text_to_translate)
+        best_result, score = select_best_candidate(candidates, text_to_translate)
 
         if not best_result:
             raise RuntimeError("模型返回空内容")
+
+            #新增，AI自检：带条件触发的术语一致性自检
+        if term_context:
+            print("正在执行术语一致性自检...", flush=True)
+            best_result = check_terminology_consistency(text_to_translate, best_result, term_context)
 
         # 3. 落库（带 RAG 上下文和多候选）
         save_task_result(
             task_id,
             result=best_result,
             candidates=candidates,
-            score=None,
+            score=score,
             rag_reference=term_context
         )
 

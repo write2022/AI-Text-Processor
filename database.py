@@ -342,6 +342,12 @@ def get_task_by_id(task_id):
 #     return results
 
 if __name__ == "__main__":
+    # 测试：写入死信并读取
+    print("=== 测试死信落库 ===")
+    insert_dead_task("test-123", {"source_text": "hi"}, "test_reason", "test_stage")
+    tasks = get_all_dead_tasks()
+    print("死信数量:", len(tasks))
 
-    create_pg_table()
-    # create_table()
+    print("=== 测试重投标记 ===")
+    mark_requeued("test-123")
+    print("标记成功")

@@ -4,6 +4,8 @@ import requests
 import psycopg2
 import json
 import os
+import re
+
 
 from psycopg2.extras import RealDictCursor
 
@@ -342,15 +344,35 @@ def search(query: str, k: int = 3, category: str | None = None) -> list[dict]:
 
 def retrieve_terms_for_translation(text: str, k: int = 5):
     """专门给翻译用的术语检索，复用底层的hybrid_search"""
+    # try:
+    #     results = hybrid_search(text, k=k)
+    #     if not results:
+    #         return ""
+    #     context = "\n".join([f"- {r['source']} 应译为 {r['target']}" for r in results])
+    #     return context
+    # except Exception as e:
+    #     print(f"[WARN] 术语向量检索失败，降级跳过RAG，err={repr(e)}", flush=True)
+    #     # 检索出错返回空字符串，translate_with_rag就不带术语约束继续翻译
+    #     return ""
     try:
-        results = hybrid_search(text, k=k)
-        if not results:
+        sentences = [s.strip() for s in re.split(r'[。.\n！!？?]', text) if s.strip()]
+        # 保护：限制最大句子数量，防止大量句子循环调用embedding触发限流、超时
+        MAX_SENT = 15
+        sentences = sentences[:MAX_SENT]
+
+        merged, seen = [], set()
+        for sent in sentences:
+            results = hybrid_search(sent, k=k)
+            for r in hybrid_search(sent, k=k):
+                src_term = r["source"]
+                if r['source'] not in seen:
+                    seen.add(r['source'])
+                    merged.append(r)
+        if not merged:
             return ""
-        context = "\n".join([f"- {r['source']} 应译为 {r['target']}" for r in results])
-        return context
+        return "\n".join([f"- {r['source']} 应译为 {r['target']}" for r in merged])
     except Exception as e:
-        print(f"[WARN] 术语向量检索失败，降级跳过RAG，err={repr(e)}", flush=True)
-        # 检索出错返回空字符串，translate_with_rag就不带术语约束继续翻译
+        print(f"[WARN] 术语检索失败，降级跳过RAG，err={repr(e)}", flush=True)
         return ""
 
 if __name__ == "__main__":
